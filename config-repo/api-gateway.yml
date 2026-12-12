@@ -10,7 +10,7 @@ spring:
       globalcors:                              # the separate frontend runs on another origin
         cors-configurations:
           '[/**]':
-            allowedOriginPatterns: "http://localhost:3000,http://localhost:4200,http://localhost:5173","https://nillaam-one.vercel.app"   # add your frontend URL here
+            allowedOriginPatterns: "http://localhost:3000,http://localhost:4200,http://localhost:5173", https://nillaam-one.vercel.app"   # add your frontend URL here
             allowedMethods: GET,POST,PUT,PATCH,DELETE,OPTIONS
             allowedHeaders: "*"
             exposedHeaders: X-Correlation-Id
