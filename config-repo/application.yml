@@ -1,0 +1,42 @@
+# Served by the Config Server to EVERY service
+eureka:
+  client:
+    service-url:
+      defaultZone: http://localhost:8761/eureka
+  instance:
+    prefer-ip-address: true
+    lease-renewal-interval-in-seconds: 5
+    lease-expiration-duration-in-seconds: 15
+management:
+  tracing.sampling.probability: 1.0        # 100 % for the demo; use ~0.1 in production
+  zipkin.tracing.endpoint: http://localhost:9411/api/v2/spans
+  endpoints.web.exposure.include: health,info,metrics,refresh
+  endpoint.health.show-details: always
+spring:
+  datasource:                  # PostgreSQL (docker compose). Each service picks its own database in its file.
+    username: nilaam
+    password: nilaam
+  kafka:                       # ignored by services without Kafka on the classpath (gateway, user-service)
+    bootstrap-servers: localhost:9092
+    template.observation-enabled: true    # trace ids travel through Kafka records:
+    listener.observation-enabled: true    # bid -> saga -> payment -> notification
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.springframework.kafka.support.serializer.JsonSerializer
+      acks: all
+      properties:
+        spring.json.add.type.headers: false
+    consumer:
+      auto-offset-reset: earliest
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.springframework.kafka.support.serializer.JsonDeserializer
+      properties:
+        spring.json.use.type.headers: false
+        # the event class lives in each service's own "event" package, so the type is set in that service's file
+
+app:
+  # DEV ONLY demo secret (HS256, >= 32 bytes). user-service signs tokens with it, the gateway verifies them.
+  # Real systems: an identity provider (Keycloak/Auth0) or a {cipher} encrypted value.
+  jwt-secret: dev-only-secret-change-me-dev-only-0123456789
+  jwt-ttl: 8h
+  display-zone: Asia/Kolkata      # time zone used when the SERVER writes a time into a text (notifications)

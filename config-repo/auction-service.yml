@@ -1,0 +1,23 @@
+server.port: 8081
+spring:
+  datasource:
+    url: jdbc:postgresql://localhost:5433/auction   # Docker PostgreSQL (port 5433 because a Windows PostgreSQL may use 5432)
+    username: nilaam
+    password: nilaam
+    # no Docker? in-memory H2 instead: url: jdbc:h2:mem:auction;DB_CLOSE_DELAY=-1
+  h2.console.enabled: true
+  jpa.hibernate.ddl-auto: update
+  data.redis:
+    host: localhost
+    port: 6379
+  servlet.multipart:
+    max-file-size: 5MB          # per picture
+    max-request-size: 25MB      # whole listing form
+  kafka.consumer.properties:
+    spring.json.value.default.type: com.example.auction.event.DomainEvent
+    spring.json.trusted.packages: com.example.auction.event
+app:                                                 # hot-reloadable: edit, then POST :8081/actuator/refresh
+  payment-window: 15m    # winner's time to pay before the item is offered to the next bidder (use 30s while testing)
+  snipe-window: 1m       # a bid in the last minute pushes the end to now + 1m
+  upload-dir: ./uploads  # item pictures are stored here (use a volume / object storage in production)
+  max-images: 5

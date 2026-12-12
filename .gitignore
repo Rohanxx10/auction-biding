@@ -1,0 +1,7 @@
+target/
+logs/
+.pids
+uploads/
+*.iml
+.idea/
+.vscode/

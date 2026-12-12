@@ -1,0 +1,167 @@
+server.port: 8080
+spring:
+  reactor.context-propagation: auto       # keeps trace ids across reactive hops
+  data.redis:                 # token buckets for the rate limiter
+    host: localhost
+    port: 6379
+  cloud:
+    gateway:
+      discovery.locator.enabled: false      # only the explicit routes below are exposed
+      globalcors:                              # the separate frontend runs on another origin
+        cors-configurations:
+          '[/**]':
+            allowedOriginPatterns: "http://localhost:3000,http://localhost:4200,http://localhost:5173"   # add your frontend URL here
+            allowedMethods: GET,POST,PUT,PATCH,DELETE,OPTIONS
+            allowedHeaders: "*"
+            exposedHeaders: X-Correlation-Id
+            maxAge: 3600
+      routes:
+        # --- register / login: per-IP limit so passwords cannot be brute-forced quickly ---
+        - id: auth
+          uri: lb://user-service
+          predicates:
+            - Path=/auth/**
+          filters:
+            - name: RequestRateLimiter
+              args:
+                key-resolver: "#{@userKeyResolver}"
+                redis-rate-limiter.replenishRate: 2
+                redis-rate-limiter.burstCapacity: 6
+            - name: CircuitBreaker
+              args:
+                name: userCb
+                fallbackUri: forward:/fallback/user-service
+                statusCodes: 500,502,503
+
+        - id: users
+          uri: lb://user-service
+          predicates:
+            - Path=/api/users/**
+          filters:
+            - name: RequestRateLimiter
+              args:
+                key-resolver: "#{@userKeyResolver}"
+                redis-rate-limiter.replenishRate: 10
+                redis-rate-limiter.burstCapacity: 20
+
+        # --- hottest endpoint: strict per-user limit, circuit breaker, NO retry (a bid is not safely repeatable) ---
+        - id: place-bid
+          uri: lb://auction-service
+          predicates:
+            - Path=/api/auctions/*/bids
+            - Method=POST
+          filters:
+            - name: RequestRateLimiter
+              args:
+                key-resolver: "#{@userKeyResolver}"
+                redis-rate-limiter.replenishRate: 5      # 5 bids/second sustained ...
+                redis-rate-limiter.burstCapacity: 10     # ... bursts up to 10
+                redis-rate-limiter.requestedTokens: 1
+            - name: CircuitBreaker
+              args:
+                name: auctionCb
+                fallbackUri: forward:/fallback/auction-service
+                statusCodes: 500,502,503                 # a 409 "bid too low" is business, not failure
+
+        # --- listing an item with pictures: multipart upload, needs a longer time limit, no retry ---
+        - id: create-auction
+          uri: lb://auction-service
+          predicates:
+            - Path=/api/auctions
+            - Method=POST
+          filters:
+            - name: RequestRateLimiter
+              args:
+                key-resolver: "#{@userKeyResolver}"
+                redis-rate-limiter.replenishRate: 1
+                redis-rate-limiter.burstCapacity: 5
+            - name: CircuitBreaker
+              args:
+                name: uploadCb
+                fallbackUri: forward:/fallback/auction-service
+                statusCodes: 500,502,503
+
+        # --- pictures: a listing page loads many at once, so a generous limit, and no time limiter (big files) ---
+        - id: auction-images
+          uri: lb://auction-service
+          predicates:
+            - Path=/api/auctions/*/images/*
+            - Method=GET
+          filters:
+            - name: RequestRateLimiter
+              args:
+                key-resolver: "#{@userKeyResolver}"
+                redis-rate-limiter.replenishRate: 100
+                redis-rate-limiter.burstCapacity: 200
+
+        # --- everything else on auctions (read, list, my lists, cancel, bid history) ---
+        - id: auctions
+          uri: lb://auction-service
+          predicates:
+            - Path=/api/auctions/**
+          filters:
+            - name: RequestRateLimiter
+              args:
+                key-resolver: "#{@userKeyResolver}"
+                redis-rate-limiter.replenishRate: 20
+                redis-rate-limiter.burstCapacity: 40
+            - name: Retry
+              args:
+                retries: 2
+                methods: GET                             # only idempotent calls
+                statuses: BAD_GATEWAY,SERVICE_UNAVAILABLE
+                backoff:
+                  firstBackoff: 50ms
+                  maxBackoff: 500ms
+            - name: CircuitBreaker
+              args:
+                name: auctionCb
+                fallbackUri: forward:/fallback/auction-service
+                statusCodes: 500,502,503
+
+        # --- wallet (top up / withdraw / history) and winner payments live in the payment service ---
+        - id: payments
+          uri: lb://payment-service
+          predicates:
+            - Path=/api/payments/**,/api/wallet/**
+          filters:
+            - name: RequestRateLimiter
+              args:
+                key-resolver: "#{@userKeyResolver}"
+                redis-rate-limiter.replenishRate: 5
+                redis-rate-limiter.burstCapacity: 10
+            - name: CircuitBreaker
+              args:
+                name: paymentCb
+                fallbackUri: forward:/fallback/payment-service
+                statusCodes: 500,502,503
+
+        - id: notifications
+          uri: lb://notification-service
+          predicates:
+            - Path=/api/notifications/**
+          filters:
+            - name: RequestRateLimiter
+              args:
+                key-resolver: "#{@userKeyResolver}"
+                redis-rate-limiter.replenishRate: 10
+                redis-rate-limiter.burstCapacity: 20
+            - name: CircuitBreaker
+              args:
+                name: notificationCb
+                fallbackUri: forward:/fallback/notification-service
+                statusCodes: 500,502,503
+
+        # --- WebSocket (STOMP) through the gateway, load-balanced via Eureka ---
+        - id: auction-ws
+          uri: lb:ws://auction-service
+          predicates:
+            - Path=/ws/auctions
+          filters:
+            - RewritePath=/ws/auctions, /ws
+        - id: notification-ws
+          uri: lb:ws://notification-service
+          predicates:
+            - Path=/ws/notifications
+          filters:
+            - RewritePath=/ws/notifications, /ws

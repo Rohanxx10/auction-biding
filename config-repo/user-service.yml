@@ -1,0 +1,9 @@
+server.port: 8084
+spring:
+  datasource:
+    url: jdbc:postgresql://localhost:5433/users   # Docker PostgreSQL (port 5433 because a Windows PostgreSQL may use 5432)
+    username: nilaam
+    password: nilaam
+    # no Docker? in-memory H2 instead: url: jdbc:h2:mem:users;DB_CLOSE_DELAY=-1
+  jpa:
+    hibernate.ddl-auto: update

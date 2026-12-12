@@ -1,0 +1,9 @@
+server.port: 8888
+spring:
+  application.name: config-server
+  profiles.active: native
+  cloud.config.server.native:
+    # Plain folder next to the modules, so you can edit a file and POST /actuator/refresh without a rebuild.
+    # In production switch to Git:  spring.cloud.config.server.git.uri: https://github.com/you/auction-config
+    search-locations: ${CONFIG_REPO:file:./config-repo/,file:../config-repo/}
+management.endpoints.web.exposure.include: health,info
